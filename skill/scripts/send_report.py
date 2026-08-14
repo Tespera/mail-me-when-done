@@ -22,10 +22,12 @@ mail-me-when-done 项目核心脚本: https://github.com/<your-name>/mail-me-whe
 
 自定义模板（都是可选项，放在 ~/.config/email-report/ 下，存在即生效，升级不丢）:
     template.html   整体框架。占位符: {{CONTENT}} 报告正文 / {{STATUS_LINE}} 状态行 /
-                    {{PREHEADER}} 预览摘要 / {{HOST}} 主机名 / {{NOW}} 时间 / {{FONT_TEXT}} 字体栈。
-                    没有该文件时用技能自带的 assets/template.html。
+                    {{MASTHEAD}} 页眉图(cid) / {{PREHEADER}} 预览摘要 / {{HOST}} 主机名 /
+                    {{NOW}} 时间 / {{FONT_TEXT}} 字体栈。缺省用技能自带 assets/template.html。
     styles.json     按标签覆盖元素样式，如 {"h1": "font-size:26px;color:#0b3d91;"}，
                     键为 TAG_STYLES 里的标签名，值为完整内联 CSS，逐键覆盖。
+    masthead.png    页眉图（建议 1280x168，即 640x84 的 2x)，缺省用技能自带 assets/masthead.png。
+                    页眉不受邮件 CSS 限制——它是一张随邮件内嵌的图片，可任意设计。
 
 图片: Markdown 里用本地路径引用（![说明](/绝对路径/xxx.png)），
       会自动内嵌进邮件（cid 附件），收件端无需联网加载。
@@ -232,6 +234,19 @@ def main():
     plain = md_text.strip()
     preheader = re.sub(r"\s+", " ", re.sub(r"[#*`>\[\]!()\-|]", "", plain))[:90]
     html = build_html(body, args.status, preheader)
+
+    # 页眉图：模板含 {{MASTHEAD}} 时注入 cid 引用并作为内嵌附件发送
+    if "{{MASTHEAD}}" in html:
+        mh = USER_DIR / "masthead.png"
+        if not mh.is_file():
+            mh = Path(__file__).resolve().parent.parent / "assets" / "masthead.png"
+        if mh.is_file():
+            cid = make_msgid(domain="claude.local")[1:-1]
+            html = html.replace("{{MASTHEAD}}", f"cid:{cid}")
+            images.insert(0, (mh, cid))
+        else:
+            # 找不到页眉图就移除整个 img 标签，避免收件端裂图
+            html = re.sub(r"<img[^>]*\{\{MASTHEAD\}\}[^>]*>", "", html)
 
     msg = EmailMessage()
     msg["Subject"] = args.subject
