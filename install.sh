@@ -4,12 +4,25 @@
 #   2. 安装 email-report 技能（支持 Claude Code 与 Codex，可选）
 #   3. 发一封测试邮件验证全链路
 # 用法：./install.sh   （普通用户运行，脚本内部在需要时请求 sudo）
+#
+# 注意：本脚本运行于 macOS 自带的 bash 3.2——中文等全角字符紧跟变量时
+#       必须写 ${VAR} 花括号，否则多字节字符会被吞进变量名。
 set -euo pipefail
 
-bold()  { printf '\033[1m%s\033[0m\n' "$*"; }
-info()  { printf '\033[36m%s\033[0m\n' "$*"; }
-ok()    { printf '\033[32m%s\033[0m\n' "$*"; }
-die()   { printf '\033[31m错误: %s\033[0m\n' "$*" >&2; exit 1; }
+# ── 终端配色（输出被重定向时自动关闭） ──────────────────────────
+if [[ -t 1 ]]; then
+  R=$'\033[0m'; B=$'\033[1m'; D=$'\033[2m'
+  OR=$'\033[38;5;209m'   # 陶土橙（品牌色）
+  GR=$'\033[32m'; YE=$'\033[33m'; RE=$'\033[31m'; CY=$'\033[36m'
+else
+  R=""; B=""; D=""; OR=""; GR=""; YE=""; RE=""; CY=""
+fi
+
+step() { printf '\n%s %s\n' "${OR}◆${R}" "${B}$*${R}"
+         printf '%s\n' "${D}──────────────────────────────────────────────${R}"; }
+ok()   { printf '  %s %s\n' "${GR}✓${R}" "$*"; }
+warn() { printf '  %s %s\n' "${YE}⚠${R}" "$*"; }
+die()  { printf '  %s\n' "${RE}✗ 错误: $*${R}" >&2; exit 1; }
 
 [[ "$(uname)" == "Darwin" ]] || die "本项目依赖 macOS 自带的 Postfix，仅支持 macOS"
 [[ $EUID -ne 0 ]] || die "请不要用 sudo 运行本脚本（脚本内部会在需要时请求 sudo）"
@@ -18,11 +31,12 @@ command -v python3  >/dev/null || die "未找到 python3"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-bold ""
-bold "═══ mail-me-when-done 安装向导 ═══"
-echo ""
+printf '\n'
+printf '  %s %s  📮\n' "${OR}✻${R}" "${B}mail-me-when-done${R}"
+printf '  %s\n' "${D}唤醒 Mac 里沉睡的邮局，让 AI 做完活给你写信${R}"
 
 # ── 1. 选择邮箱服务商 ────────────────────────────────────────────
+step "第 1 步 · 选择邮箱服务商  📫"
 # 格式: 名称|SMTP主机|端口|密码类型提示
 PROVIDERS=(
   "QQ 邮箱 / Foxmail|smtp.qq.com|587|授权码（网页版设置 → 账号 → POP3/IMAP/SMTP → 生成授权码）"
@@ -35,28 +49,35 @@ PROVIDERS=(
   "自定义 SMTP|||"
 )
 
-echo "请选择你的邮箱服务商："
 for i in "${!PROVIDERS[@]}"; do
-  printf '  %d) %s\n' "$((i+1))" "$(cut -d'|' -f1 <<<"${PROVIDERS[$i]}")"
+  name="$(cut -d'|' -f1 <<<"${PROVIDERS[$i]}")"
+  host="$(cut -d'|' -f2 <<<"${PROVIDERS[$i]}")"
+  if [[ -n "$host" ]]; then
+    printf '  %s%d)%s %s  %s\n' "$CY" "$((i+1))" "$R" "$name" "${D}${host}${R}"
+  else
+    printf '  %s%d)%s %s\n' "$CY" "$((i+1))" "$R" "$name"
+  fi
 done
-read -rp "序号 [1-${#PROVIDERS[@]}]: " CHOICE
+printf '\n'
+read -rp "  ${CY}❯${R} 序号 [1-${#PROVIDERS[@]}]: " CHOICE
 [[ "$CHOICE" =~ ^[0-9]+$ ]] && (( CHOICE >= 1 && CHOICE <= ${#PROVIDERS[@]} )) \
   || die "无效序号: $CHOICE"
 
 IFS='|' read -r P_NAME P_HOST P_PORT P_HINT <<<"${PROVIDERS[$((CHOICE-1))]}"
 if [[ -z "$P_HOST" ]]; then
-  read -rp "SMTP 主机（如 smtp.example.com）: " P_HOST
-  read -rp "SMTP 端口（587=STARTTLS / 465=SSL）: " P_PORT
+  read -rp "  ${CY}❯${R} SMTP 主机（如 smtp.example.com）: " P_HOST
+  read -rp "  ${CY}❯${R} SMTP 端口（587=STARTTLS / 465=SSL）: " P_PORT
   P_HINT="你的 SMTP 密码或授权码"
 fi
 [[ "$P_PORT" == "587" || "$P_PORT" == "465" ]] || die "仅支持 587 或 465 端口"
+ok "已选择 ${P_NAME}"
 
 # ── 2. 账号信息 ──────────────────────────────────────────────────
-echo ""
-read -rp "邮箱地址（发件与收件都用它）: " ADDR
+step "第 2 步 · 填写账号  🔑"
+read -rp "  ${CY}❯${R} 邮箱地址（发件与收件都用它）: " ADDR
 [[ "$ADDR" == *@* ]] || die "邮箱地址格式不对: $ADDR"
-info "密码类型: ${P_HINT}"
-read -rsp "请输入（输入不回显，回车结束）: " CODE; echo ""
+printf '  %s\n' "${D}💡 ${P_HINT}${R}"
+read -rsp "  ${CY}❯${R} 请输入（不会回显，回车结束）: " CODE; printf '\n'
 CODE="${CODE// /}"
 [[ -n "$CODE" ]] || die "密码为空"
 
@@ -64,20 +85,21 @@ RELAY="[$P_HOST]:$P_PORT"
 WRAP="no"; [[ "$P_PORT" == "465" ]] && WRAP="yes"   # 465 是 SSL 直连(wrappermode)
 
 # ── 3. 配置 Postfix（需要 sudo）─────────────────────────────────
-echo ""
-bold "配置 Postfix 中继（需要输入你的 macOS 密码）..."
+step "第 3 步 · 唤醒邮局（配置 Postfix 中继）  📮"
+printf '  %s\n' "${D}接下来需要输入你的 macOS 登录密码（sudo）${R}"
 sudo env RELAY="$RELAY" ADDR="$ADDR" CODE="$CODE" WRAP="$WRAP" LOCAL_USER="$USER" \
-  bash <<'ROOT_SCRIPT'
+  C_OK="$GR" C_R="$R" bash <<'ROOT_SCRIPT'
 set -euo pipefail
 BAK="/etc/postfix/main.cf.bak.$(date +%Y%m%d-%H%M%S)"
 cp /etc/postfix/main.cf "$BAK"
-echo "  已备份 main.cf -> $BAK"
+echo "  ${C_OK}✓${C_R} 已备份 main.cf -> ${BAK}"
 
 # SASL 密码表（root 600，Postfix 标准做法；密码只落在这里）
 umask 077
 printf '%s %s:%s\n' "$RELAY" "$ADDR" "$CODE" > /etc/postfix/sasl_passwd
 postmap hash:/etc/postfix/sasl_passwd
 chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
+echo "  ${C_OK}✓${C_R} 授权码已写入密码表（root 600）"
 
 # 发件人重写：多数服务商要求 From 与登录账号一致，否则拒信
 H="$(postconf -h myhostname)"
@@ -89,6 +111,7 @@ H="$(postconf -h myhostname)"
 } > /etc/postfix/generic
 postmap hash:/etc/postfix/generic
 chmod 644 /etc/postfix/generic /etc/postfix/generic.db
+echo "  ${C_OK}✓${C_R} 发件人重写表已生成"
 
 postconf -e \
   "relayhost = $RELAY" \
@@ -101,14 +124,13 @@ postconf -e \
   "smtp_generic_maps = hash:/etc/postfix/generic"
 
 postfix reload >/dev/null 2>&1 || true
-# 注意：中文全角字符紧跟变量必须用 ${VAR} 花括号——macOS 自带 bash 3.2 会把多字节字符吞进变量名
-echo "  Postfix 配置完成（${RELAY}）"
+echo "  ${C_OK}✓${C_R} 邮局已唤醒（中继 ${RELAY}）"
 ROOT_SCRIPT
 
-# ── 4. Python 依赖 + 用户配置 ────────────────────────────────────
-bold "安装 Python 依赖..."
-python3 -m pip install --user --quiet markdown \
+# Python 依赖 + 用户配置
+python3 -m pip install --user --quiet --disable-pip-version-check markdown \
   || die "markdown 库安装失败，请手动执行: python3 -m pip install --user markdown"
+ok "Python 依赖就绪（markdown）"
 
 CONF_DIR="$HOME/.config/email-report"
 mkdir -p "$CONF_DIR"
@@ -118,16 +140,16 @@ TO=$ADDR
 FROM=$ADDR
 FROM_NAME=Claude Code
 EOF
-ok "  已生成 $CONF_DIR/config"
+ok "已生成 ${CONF_DIR}/config"
 
-# ── 5. 安装技能（Claude Code / Codex 均支持） ────────────────────
-echo ""
-echo "把技能装给哪个 AI 工具？"
-echo "  1) Claude Code"
-echo "  2) Codex (ChatGPT)"
-echo "  3) 两个都装"
-echo "  4) 都不装（只配邮局与发送脚本，稍后按 README 手动装给其他工具）"
-read -rp "序号 [1-4]（默认 1）: " TOOL_CHOICE
+# ── 4. 安装技能（Claude Code / Codex 均支持） ────────────────────
+step "第 4 步 · 安装 AI 技能  🧩"
+printf '  %s1)%s Claude Code\n'  "$CY" "$R"
+printf '  %s2)%s Codex %s(ChatGPT)%s\n' "$CY" "$R" "$D" "$R"
+printf '  %s3)%s 两个都装\n'     "$CY" "$R"
+printf '  %s4)%s 都不装 %s（只配邮局与发送脚本，稍后按 README 手动装给其他工具）%s\n' "$CY" "$R" "$D" "$R"
+printf '\n'
+read -rp "  ${CY}❯${R} 序号 [1-4]（默认 1）: " TOOL_CHOICE
 TOOL_CHOICE="${TOOL_CHOICE:-1}"
 
 SKILL_BASES=""
@@ -145,26 +167,27 @@ for base in $SKILL_BASES; do
   dst="$base/email-report"
   rm -rf "$dst"
   cp -R "$SCRIPT_DIR/skill" "$dst"
-  ok "  技能已安装到 $dst"
+  ok "技能已安装到 ${dst}"
   [[ -n "$FIRST_SKILL" ]] || FIRST_SKILL="$dst"
 done
 if [[ "$TOOL_CHOICE" == "2" || "$TOOL_CHOICE" == "3" ]] && ! command -v codex >/dev/null 2>&1; then
-  echo "  提示: 未检测到 codex 命令；技能已就位，Codex 装好后即可用"
+  warn "未检测到 codex 命令；技能已就位，Codex 装好后即可用"
 fi
 
-# ── 6. 发测试邮件验证全链路 ──────────────────────────────────────
+# ── 5. 发测试邮件验证全链路 ──────────────────────────────────────
+step "第 5 步 · 发送测试邮件  ✉️"
 SENDER="${FIRST_SKILL:-$SCRIPT_DIR/skill}/scripts/send_report.py"
-bold "发送测试邮件..."
 printf '**mail-me-when-done 安装成功。**\n\n以后对你的 AI 编码工具说"做完邮件通知我"，任务结束时你就会收到这样的报告邮件。\n\n- 手动发送: `echo "内容" | mail -s "标题" %s`\n- 富文本报告: `python3 %s report.md -s "主题"`\n' "$ADDR" "$SENDER" \
   | python3 "$SENDER" - -s "[mail-me-when-done] 安装成功" --status success
 
 sleep 5
 if mailq | grep -q "empty"; then
-  ok ""
-  ok "✅ 全部完成！测试邮件已交给 ${P_NAME} 服务器，请到 ${ADDR} 收件箱确认。"
+  printf '\n%s\n' "${D}──────────────────────────────────────────────${R}"
+  printf '  🎉 %s全部完成！%s测试邮件已交给 %s 服务器\n' "${GR}${B}" "$R" "${P_NAME}"
+  printf '  ✉️  去收件箱确认: %s\n' "${B}${ADDR}${R}"
+  printf '  💡 现在就能试了，对你的 AI 说一句: %s\n\n' "${B}\"做完邮件通知我\"${R}"
 else
-  echo ""
-  echo "⚠️  邮件仍在本地队列中，可能是密码错误或网络问题。排查："
-  echo "    mailq            # 看滞留原因"
-  echo "    列出的原因常见为认证失败(535)→ 重新生成授权码后重跑本脚本"
+  printf '\n'
+  warn "邮件仍在本地队列中，可能是授权码错误或网络问题。排查："
+  printf '  %s\n' "${D}mailq            # 看滞留原因；535 = 认证失败 → 重新生成授权码后重跑本脚本${R}"
 fi
