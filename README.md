@@ -3,10 +3,10 @@
 > 把 Mac 里沉睡的邮局（自带 Postfix），改造成 Claude Code 的深夜工作汇报系统。
 >
 > Turn the dormant post office inside your Mac (built-in Postfix) into Claude Code's overnight
-> work-report system. Say "email me when done" — get a beautiful Apple-style HTML report.
+> work-report system. Say "email me when done" — get a clean, mobile-friendly HTML report.
 > [English section below ↓](#english)
 
-下班前丢给 Claude Code 一个长任务，加一句 **"做完邮件通知我"** ——任务结束时（无论成功还是失败），你的邮箱会收到一封 Apple 风格的图文报告：干了什么、结果如何、卡在哪里、截图为证。
+下班前丢给 Claude Code 一个长任务，加一句 **"做完邮件通知我"** ——任务结束时（无论成功还是失败），你的邮箱会收到一封排版干净、手机上好读的图文报告：干了什么、结果如何、卡在哪里、截图为证。
 
 ![邮件效果](docs/screenshots/demo.png)
 
@@ -69,12 +69,46 @@ cd mail-me-when-done
 # 一行纯文本
 echo "备份完成" | mail -s "每日备份" you@example.com
 
-# 富文本报告（Markdown → Apple 风格 HTML，本地图片自动内嵌）
+# 富文本报告（Markdown → 内联样式 HTML，本地图片自动内嵌）
 python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
   -s "[Claude] 任务完成：数据迁移" --status success
 ```
 
 `--status` 四档：`success` 绿 / `partial` 橙 / `failed` 红 / `info` 蓝。
+
+### 自定义邮件模板
+
+默认模板走克制路线：白底、细分割线、近乎单色。想换风格**不用改代码**，在 `~/.config/email-report/` 下放两个可选文件即可，存在即生效，升级/重装不丢：
+
+- **`template.html`** — 整体框架（页眉字标、页脚签名、布局）。从技能自带的 `skill/assets/template.html` 复制一份来改，注意保留占位符：`{{CONTENT}}` 报告正文、`{{STATUS_LINE}}` 状态行、`{{PREHEADER}}` 预览摘要、`{{HOST}}` 主机名、`{{NOW}}` 时间、`{{FONT_TEXT}}` 字体栈。
+- **`styles.json`** — 按元素覆盖字号配色，键是标签名、值是完整内联 CSS，逐键覆盖，例如：
+
+  ```json
+  {
+    "h1": "margin:0 0 14px;font-size:26px;color:#0b3d91;",
+    "a": "color:#e4572e;text-decoration:none;"
+  }
+  ```
+
+防缩放排版、样式内联、图片内嵌这些邮件 HTML 的底层处理在脚本里，不会被自定义模板破坏。唯一要守的规矩：别在模板里引入不折行的超宽元素，否则手机客户端会把整封邮件等比缩小。
+
+### 进阶：让 Claude 自动判断要不要发
+
+不想每次都说"做完邮件通知我"？把下面这段加进你的全局 `~/.claude/CLAUDE.md`，Claude 会自己判断：
+
+```markdown
+## 长程任务自动邮件汇报
+
+判据不是"任务大小"，而是**我大概率看不到对话里的汇报**：任务连续自主执行超过约 30 分钟、
+且期间我没有插过话（接到长任务时用 `date` 记一下开始时间，结束时对比），就视为我已离开电脑——
+任务结束时（完成、失败、被阻塞都算"结束"）自动用 email-report 技能发报告邮件。
+为什么：我在场时邮件是噪音，我离开时对话里的汇报我看不见。
+
+- 我明确说"做完邮件通知我" → 无论时长一律发；明确说"不用发邮件" → 一律不发。
+- 一个任务只发一封总结邮件，不要过程中刷屏；追加的小修小补不重复发。
+```
+
+关键设计：不要让 Claude 判断"我在不在线"（它感知不到），判断"任务是否自主跑了很久"（它可以用 `date` 真实测量）。
 
 ## 安全说明
 
@@ -104,7 +138,7 @@ Postfix 恢复为仅本地投递，技能与配置全部移除。
 
 ## English
 
-**What**: Tell Claude Code *"email me when done"* before leaving work. When the (possibly hours-long) task finishes — success or failure — you get an Apple-style HTML report in your inbox: what was done, key results, blockers, with screenshots embedded.
+**What**: Tell Claude Code *"email me when done"* before leaving work. When the (possibly hours-long) task finishes — success or failure — you get a polished HTML report in your inbox: what was done, key results, blockers, with screenshots embedded.
 
 **How**: macOS ships with a dormant Postfix. `install.sh` configures it as an authenticated relay to your mail provider (QQ/163/Gmail/Outlook/iCloud/Aliyun/custom), installs a Claude Code skill, and sends a test email. No third-party service, no API key, no daemon.
 

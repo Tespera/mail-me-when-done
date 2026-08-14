@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-send_report.py — 把 Markdown 报告渲染成 Apple 风格 HTML 邮件，经本机 Postfix 发送。
+send_report.py — 把 Markdown 报告渲染成排版干净的 HTML 邮件，经本机 Postfix 发送。
 mail-me-when-done 项目核心脚本: https://github.com/<your-name>/mail-me-when-done
 
 用法:
@@ -20,18 +20,26 @@ mail-me-when-done 项目核心脚本: https://github.com/<your-name>/mail-me-whe
     FROM=you@example.com        # 发件地址，必须与 SMTP 登录账号一致
     FROM_NAME=Claude Code       # 发件人显示名
 
+自定义模板（都是可选项，放在 ~/.config/email-report/ 下，存在即生效，升级不丢）:
+    template.html   整体框架。占位符: {{CONTENT}} 报告正文 / {{STATUS_LINE}} 状态行 /
+                    {{PREHEADER}} 预览摘要 / {{HOST}} 主机名 / {{NOW}} 时间 / {{FONT_TEXT}} 字体栈。
+                    没有该文件时用技能自带的 assets/template.html。
+    styles.json     按标签覆盖元素样式，如 {"h1": "font-size:26px;color:#0b3d91;"}，
+                    键为 TAG_STYLES 里的标签名，值为完整内联 CSS，逐键覆盖。
+
 图片: Markdown 里用本地路径引用（![说明](/绝对路径/xxx.png)），
       会自动内嵌进邮件（cid 附件），收件端无需联网加载。
       http(s) 外链图片保持原样（部分邮箱默认不显示外链图）。
 
-设计: 参照 Apple 官方事务性邮件——纯白背景、居中细字标、发丝线分割、
-      近乎单色的克制配色。PC 端固定 640px（width 属性兜底），
+设计: 纯白背景、居中细字标、发丝线分割、近乎单色的克制配色。
+      PC 端固定 640px（width 属性兜底），
       手机端流式收缩到屏宽（max-width），全部样式内联。
 
 依赖: python3 -m pip install --user markdown ; 本机 Postfix 已配好发信中继。
 """
 
 import argparse
+import json
 import mimetypes
 import re
 import socket
@@ -47,7 +55,9 @@ try:
 except ImportError:
     sys.exit("缺少依赖 markdown，请先: python3 -m pip install --user markdown")
 
-CONFIG_PATH = Path.home() / ".config" / "email-report" / "config"
+USER_DIR = Path.home() / ".config" / "email-report"
+CONFIG_PATH = USER_DIR / "config"
+DEFAULT_TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "template.html"
 SENDMAIL = "/usr/sbin/sendmail"
 
 
@@ -107,6 +117,15 @@ TAG_STYLES = {
     "strong": "font-weight:600;color:#1d1d1f;",
 }
 
+# 用户样式覆盖：~/.config/email-report/styles.json 逐键覆盖 TAG_STYLES
+_styles_file = USER_DIR / "styles.json"
+if _styles_file.is_file():
+    try:
+        _overrides = json.loads(_styles_file.read_text(encoding="utf-8"))
+        TAG_STYLES.update({k: v for k, v in _overrides.items() if isinstance(v, str)})
+    except ValueError as e:
+        print(f"警告: styles.json 解析失败，已忽略: {e}", file=sys.stderr)
+
 # 状态只用一枚色点 + 小字（药丸徽章太"产品营销"，事务邮件克制为上）
 STATUS_BADGES = {
     "success": ("#248a3d", "●&nbsp;&nbsp;任务完成"),
@@ -152,44 +171,37 @@ def embed_local_images(html: str, base_dir: Path):
     return html, collected
 
 
-def build_html(body_html: str, subject: str, status: str | None, preheader: str) -> str:
+def load_template() -> str:
+    """用户模板（~/.config/email-report/template.html）优先，否则用技能自带默认"""
+    user_tpl = USER_DIR / "template.html"
+    if user_tpl.is_file():
+        return user_tpl.read_text(encoding="utf-8")
+    return DEFAULT_TEMPLATE.read_text(encoding="utf-8")
+
+
+def build_html(body_html: str, status: str | None, preheader: str) -> str:
     status_line = ""
     if status:
         fg, label = STATUS_BADGES[status]
         status_line = (f'<p style="margin:0 0 16px;font-size:12px;font-weight:600;'
                        f'letter-spacing:2px;color:{fg};">{label}</p>')
-    now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    host = socket.gethostname().removesuffix(".local")
-    return f"""<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#ffffff;font-family:{FONT_TEXT};
-             -webkit-text-size-adjust:100%;text-size-adjust:100%;">
-<div style="display:none;max-height:0;overflow:hidden;">{preheader}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;">
-<tr><td align="center" style="padding:44px 20px 40px;">
-  <table role="presentation" width="640" cellpadding="0" cellspacing="0"
-         style="width:100%;max-width:640px;">
-    <tr><td align="center" style="padding:0 0 24px;border-bottom:1px solid #e8e8ed;">
-      <span style="font-size:11px;font-weight:600;letter-spacing:3px;color:#86868b;
-                   font-family:{FONT_TEXT};">✻&nbsp;&nbsp;CLAUDE&nbsp;CODE</span>
-    </td></tr>
-    <tr><td style="padding:36px 2px 12px;font-family:{FONT_TEXT};">
-      {status_line}
-      {body_html}
-    </td></tr>
-    <tr><td align="center" style="border-top:1px solid #e8e8ed;padding:22px 2px 0;">
-      <p style="margin:0;font-size:12px;line-height:1.7;color:#a1a1a6;">
-        由 {host} 上的 Claude Code 自动发送<br>{now}</p>
-    </td></tr>
-  </table>
-</td></tr>
-</table>
-</body></html>"""
+    # 用 token 逐个替换而不是 str.format：模板里的 CSS 花括号不需要转义，用户改模板更省心
+    tpl = load_template()
+    tokens = {
+        "{{PREHEADER}}": preheader,
+        "{{STATUS_LINE}}": status_line,
+        "{{CONTENT}}": body_html,
+        "{{HOST}}": socket.gethostname().removesuffix(".local"),
+        "{{NOW}}": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "{{FONT_TEXT}}": FONT_TEXT,
+    }
+    for token, value in tokens.items():
+        tpl = tpl.replace(token, value)
+    return tpl
 
 
 def main():
-    ap = argparse.ArgumentParser(description="发送 Apple 风格 HTML 邮件报告")
+    ap = argparse.ArgumentParser(description="发送 HTML 邮件报告")
     ap.add_argument("mdfile", help="Markdown 文件路径，'-' 表示 stdin")
     ap.add_argument("-s", "--subject", required=True, help="邮件主题")
     ap.add_argument("--to", default=DEFAULT_TO,
@@ -219,7 +231,7 @@ def main():
 
     plain = md_text.strip()
     preheader = re.sub(r"\s+", " ", re.sub(r"[#*`>\[\]!()\-|]", "", plain))[:90]
-    html = build_html(body, args.subject, args.status, preheader)
+    html = build_html(body, args.status, preheader)
 
     msg = EmailMessage()
     msg["Subject"] = args.subject
