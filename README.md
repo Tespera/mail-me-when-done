@@ -1,0 +1,122 @@
+# mail-me-when-done
+
+> 把 Mac 里沉睡的邮局（自带 Postfix），改造成 Claude Code 的深夜工作汇报系统。
+>
+> Turn the dormant post office inside your Mac (built-in Postfix) into Claude Code's overnight
+> work-report system. Say "email me when done" — get a beautiful Apple-style HTML report.
+> [English section below ↓](#english)
+
+下班前丢给 Claude Code 一个长任务，加一句 **"做完邮件通知我"** ——任务结束时（无论成功还是失败），你的邮箱会收到一封 Apple 风格的图文报告：干了什么、结果如何、卡在哪里、截图为证。
+
+![邮件效果](docs/screenshots/demo.png)
+
+## 它是怎么工作的
+
+```
+Claude Code 完成任务
+   │  写 Markdown 报告（含截图）
+   ▼
+send_report.py           渲染成内联样式 HTML + 图片 cid 内嵌
+   │  /usr/sbin/sendmail
+   ▼
+macOS 自带 Postfix       按需唤醒，SASL 认证
+   │  STARTTLS / SSL
+   ▼
+你的邮箱服务商 SMTP  ──►  📱 你的收件箱
+```
+
+没有第三方服务、没有 API key、没有常驻进程——用的全是 macOS 出厂就带、休眠了十几年的老基建。
+
+## 安装
+
+前提：macOS + [Claude Code](https://claude.com/claude-code) + 一个支持 SMTP 的邮箱。
+
+```bash
+git clone https://github.com/YOUR_NAME/mail-me-when-done.git
+cd mail-me-when-done
+./install.sh
+```
+
+向导会带你走完全程：选服务商 → 填邮箱和授权码 → 自动配置 Postfix → 装技能 → 发测试邮件。收到测试邮件即成功。
+
+### 支持的邮箱服务商
+
+| 服务商 | SMTP | 密码类型 |
+|---|---|---|
+| QQ 邮箱 / Foxmail | smtp.qq.com:587 | 授权码 |
+| 网易 163 / 126 | smtp.163.com:465 | 授权密码 |
+| Gmail | smtp.gmail.com:587 | 应用专用密码（需两步验证） |
+| Outlook / Hotmail | smtp-mail.outlook.com:587 | 应用密码 |
+| iCloud | smtp.mail.me.com:587 | App 专用密码 |
+| 阿里云邮箱 | smtp.aliyun.com:465 | 邮箱密码 / 授权码 |
+| 其他 | 自定义主机 + 端口 | — |
+
+> 各家的"授权码 / 应用密码"都不是登录密码，在邮箱设置里生成，可随时吊销。
+
+## 使用
+
+**跟 Claude Code 说**（推荐）：
+
+```
+把 X 项目的测试全跑一遍，失败的修掉，做完邮件通知我
+```
+
+任务结束时 Claude 会自动写报告、渲染、发送、验证投递。失败也会发（红色状态点），你等一晚上最怕的是"没有消息"，不是坏消息。
+
+**命令行手动发**：
+
+```bash
+# 一行纯文本
+echo "备份完成" | mail -s "每日备份" you@example.com
+
+# 富文本报告（Markdown → Apple 风格 HTML，本地图片自动内嵌）
+python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
+  -s "[Claude] 任务完成：数据迁移" --status success
+```
+
+`--status` 四档：`success` 绿 / `partial` 橙 / `failed` 红 / `info` 蓝。
+
+## 安全说明
+
+- 授权码只写入 `/etc/postfix/sasl_passwd`（root 所有、权限 600），不出现在任何日志或 shell 历史里
+- Postfix 保持 `inet_interfaces = loopback-only`（macOS 默认），只监听本机回环，**不对外开放任何端口**——请勿自行改成对外监听，开放中继会在几小时内被扫描器利用
+- `install.sh` 每次运行前都会给 `main.cf` 做时间戳备份
+
+## 常见问题
+
+**测试邮件没收到？** 先 `mailq`：队列为空说明已交给服务商（查垃圾箱）；有滞留条目看原因，`535` 是授权码错误，重新生成后重跑 `./install.sh`。
+
+**手机上看字很小？** 本项目模板已处理（防缩放排版）。如果你自己改模板，记住：手机端字小的真凶通常不是字号，而是超宽元素（不折行的代码块、长链接）触发了客户端整页缩放。
+
+**发件人显示成 "Code Claude"？** 中文环境客户端会把两个英文单词当人名做"姓前名后"重排。本项目用不换行空格（U+00A0）连接词间规避；改 `FROM_NAME` 时注意保留。
+
+**macOS 系统更新后失效？** 大版本升级可能重置 `/etc/postfix/main.cf`，重跑 `./install.sh` 即可。
+
+## 卸载
+
+```bash
+./uninstall.sh
+```
+
+Postfix 恢复为仅本地投递，技能与配置全部移除。
+
+---
+
+## English
+
+**What**: Tell Claude Code *"email me when done"* before leaving work. When the (possibly hours-long) task finishes — success or failure — you get an Apple-style HTML report in your inbox: what was done, key results, blockers, with screenshots embedded.
+
+**How**: macOS ships with a dormant Postfix. `install.sh` configures it as an authenticated relay to your mail provider (QQ/163/Gmail/Outlook/iCloud/Aliyun/custom), installs a Claude Code skill, and sends a test email. No third-party service, no API key, no daemon.
+
+```bash
+git clone https://github.com/YOUR_NAME/mail-me-when-done.git
+cd mail-me-when-done && ./install.sh
+```
+
+Manual use: `python3 ~/.claude/skills/email-report/scripts/send_report.py report.md -s "Subject" --status success` renders Markdown to inline-styled HTML (mobile-safe, images embedded via cid) and sends through local Postfix.
+
+**Security**: credentials live only in root-owned `/etc/postfix/sasl_passwd` (mode 600); Postfix stays loopback-only. Uninstall with `./uninstall.sh`.
+
+## License
+
+MIT
