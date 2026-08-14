@@ -10,12 +10,12 @@
 
 ![邮件效果](screenshots/demo.png)
 
-干了什么、结果如何、关键截图、卡在哪，都在里面。任务失败也会发，顶部状态点变红，内容变成事故报告。发信的不是哪个云服务，是我这台 Mac 自己——用的是 macOS 出厂自带、绝大多数人从没用过的 Postfix。
+干了什么、结果如何、关键截图、卡在哪，都在里面。任务完成有彩纸庆贺横幅；失败也会发，横幅换成一条断裂的红墨线，内容变成事故报告。发信的不是哪个云服务，是我这台 Mac 自己——用的是 macOS 出厂自带、绝大多数人从没用过的 Postfix。
 
 整套东西打包成了一个开源项目，装好只要几分钟：
 
 ```bash
-git clone https://github.com/YOUR_NAME/mail-me-when-done.git
+git clone https://github.com/tespera/mail-me-when-done.git
 cd mail-me-when-done
 ./install.sh
 ```
@@ -153,4 +153,4 @@ Postfix 的前身 Sendmail 诞生于 1983 年，`mail` 命令更是能追到 197
 
 ---
 
-*本文的配置过程、渲染脚本、Claude Code 技能均已开源：[mail-me-when-done](https://github.com/YOUR_NAME/mail-me-when-done)*
+*本文的配置过程、渲染脚本、Claude Code 技能均已开源：[mail-me-when-done](https://github.com/tespera/mail-me-when-done)*

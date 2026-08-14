@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 send_report.py — 把 Markdown 报告渲染成排版干净的 HTML 邮件，经本机 Postfix 发送。
-mail-me-when-done 项目核心脚本: https://github.com/<your-name>/mail-me-when-done
+mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-done
 
 用法:
     python3 send_report.py report.md -s "邮件主题"

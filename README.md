@@ -32,7 +32,7 @@ macOS 自带 Postfix       按需唤醒，SASL 认证
 前提：macOS + [Claude Code](https://claude.com/claude-code) + 一个支持 SMTP 的邮箱。
 
 ```bash
-git clone https://github.com/YOUR_NAME/mail-me-when-done.git
+git clone https://github.com/tespera/mail-me-when-done.git
 cd mail-me-when-done
 ./install.sh
 ```
@@ -145,7 +145,7 @@ Postfix 恢复为仅本地投递，技能与配置全部移除。
 **How**: macOS ships with a dormant Postfix. `install.sh` configures it as an authenticated relay to your mail provider (QQ/163/Gmail/Outlook/iCloud/Aliyun/custom), installs a Claude Code skill, and sends a test email. No third-party service, no API key, no daemon.
 
 ```bash
-git clone https://github.com/YOUR_NAME/mail-me-when-done.git
+git clone https://github.com/tespera/mail-me-when-done.git
 cd mail-me-when-done && ./install.sh
 ```
 
