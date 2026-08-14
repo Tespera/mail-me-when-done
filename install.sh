@@ -101,7 +101,8 @@ postconf -e \
   "smtp_generic_maps = hash:/etc/postfix/generic"
 
 postfix reload >/dev/null 2>&1 || true
-echo "  Postfix 配置完成（$RELAY）"
+# 注意：中文全角字符紧跟变量必须用 ${VAR} 花括号——macOS 自带 bash 3.2 会把多字节字符吞进变量名
+echo "  Postfix 配置完成（${RELAY}）"
 ROOT_SCRIPT
 
 # ── 4. Python 依赖 + 用户配置 ────────────────────────────────────
