@@ -14,6 +14,9 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
     -s / --subject       邮件主题（必填）
     --to                 收件人（默认读配置文件）
     --status             可选状态标记: success / partial / failed / info
+    --agent              发信的 AI 工具名（如 "Claude Code"、"Codex"）。
+                         发件人显示名、刊头图、页脚署名三处联动切换；
+                         不传时依次回退: 配置 FROM_NAME → CLAUDECODE 环境变量 → "AI"
 
 配置文件 ~/.config/email-report/config（install.sh 自动生成）:
     TO=you@example.com          # 默认收件人
@@ -26,7 +29,9 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
                     {{NOW}} 时间 / {{FONT_TEXT}} 字体栈。缺省用技能自带 assets/template.html。
     styles.json     按标签覆盖元素样式，如 {"h1": "font-size:26px;color:#0b3d91;"}，
                     键为 TAG_STYLES 里的标签名，值为完整内联 CSS，逐键覆盖。
-    masthead.png    页眉图（建议 1280x168，即 640x84 的 2x)，缺省用技能自带 assets/masthead.png。
+    masthead*.png   页眉图（建议 1280x168，即 640x84 的 2x)。按发信工具自动选:
+                    masthead-claude.png / masthead-codex.png / masthead.png(通用)，
+                    同名文件放 ~/.config/email-report/ 可逐个覆盖。
                     页眉不受邮件 CSS 限制——它是一张随邮件内嵌的图片，可任意设计。
     status-*.png    状态横幅图（status-success / partial / failed / info .png，建议宽 1280），
                     缺省用技能自带资产；资产缺失时自动退回文字戳记。
@@ -45,6 +50,7 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
 import argparse
 import json
 import mimetypes
+import os
 import re
 import socket
 import subprocess
@@ -91,7 +97,30 @@ DEFAULT_TO = _cfg.get("TO", "")
 FROM_ADDR = _cfg.get("FROM", "") or DEFAULT_TO
 # 显示名词间用不换行空格(U+00A0)：普通空格会让中文环境的客户端把两个英文单词
 # 当人名做"姓前名后"重排（"Claude Code" 显示成 "Code Claude"）
-FROM_NAME = (_cfg.get("FROM_NAME", "") or "Claude Code").replace(" ", "\u00a0")
+NBSP = "\u00a0"
+
+
+def resolve_agent(cli_agent: str) -> str:
+    """发信工具署名: --agent 参数 > 配置 FROM_NAME(用户固定覆盖) > CLAUDECODE 环境变量 > 'AI'"""
+    return (cli_agent.strip()
+            or _cfg.get("FROM_NAME", "").strip()
+            or ("Claude Code" if os.environ.get("CLAUDECODE") else "AI"))
+
+
+def pick_masthead(agent: str):
+    """按工具名选刊头: masthead-claude / masthead-codex / masthead(通用)，用户目录同名可覆盖"""
+    slug = re.sub(r"[^a-z0-9]", "", agent.lower())
+    names = []
+    if "claude" in slug:
+        names.append("masthead-claude.png")
+    elif "codex" in slug:
+        names.append("masthead-codex.png")
+    names.append("masthead.png")
+    for n in names:
+        found = find_asset(n)
+        if found:
+            return found
+    return None
 
 FONT_TEXT = ("-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',"
              "Helvetica,Arial,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif")
@@ -199,7 +228,7 @@ def load_template() -> str:
     return DEFAULT_TEMPLATE.read_text(encoding="utf-8")
 
 
-def build_html(body_html: str, status: str | None, preheader: str) -> str:
+def build_html(body_html: str, status: str | None, preheader: str, agent: str) -> str:
     status_line = ""
     if status:
         fg, label = STATUS_BADGES[status]
@@ -219,6 +248,7 @@ def build_html(body_html: str, status: str | None, preheader: str) -> str:
     # 用 token 逐个替换而不是 str.format：模板里的 CSS 花括号不需要转义，用户改模板更省心
     tpl = load_template()
     tokens = {
+        "{{AGENT}}": agent,
         "{{PREHEADER}}": preheader,
         "{{STATUS_LINE}}": status_line,
         "{{CONTENT}}": body_html,
@@ -238,7 +268,10 @@ def main():
     ap.add_argument("--to", default=DEFAULT_TO,
                     help="收件人（默认读 ~/.config/email-report/config 的 TO）")
     ap.add_argument("--status", choices=sorted(STATUS_BADGES), help="状态标记")
+    ap.add_argument("--agent", default="",
+                    help="发信的 AI 工具名（如 'Claude Code'、'Codex'），影响发件人名/刊头/页脚署名")
     args = ap.parse_args()
+    agent = resolve_agent(args.agent)
 
     if not args.to:
         sys.exit(f"未指定收件人：请用 --to，或在 {CONFIG_PATH} 配置 TO=...\n"
@@ -262,11 +295,11 @@ def main():
 
     plain = md_text.strip()
     preheader = re.sub(r"\s+", " ", re.sub(r"[#*`>\[\]!()\-|]", "", plain))[:90]
-    html = build_html(body, args.status, preheader)
+    html = build_html(body, args.status, preheader, agent)
 
     # 页眉图：模板含 {{MASTHEAD}} 时注入 cid 引用并作为内嵌附件发送
     if "{{MASTHEAD}}" in html:
-        mh = find_asset("masthead.png")
+        mh = pick_masthead(agent)
         if mh:
             cid = make_msgid(domain="claude.local")[1:-1]
             html = html.replace("{{MASTHEAD}}", f"cid:{cid}")
@@ -284,7 +317,7 @@ def main():
 
     msg = EmailMessage()
     msg["Subject"] = args.subject
-    msg["From"] = formataddr((FROM_NAME, FROM_ADDR))
+    msg["From"] = formataddr((agent.replace(" ", NBSP), FROM_ADDR))
     msg["To"] = args.to
     msg.set_content(plain)                      # 纯文本兜底（原始 Markdown）
     msg.add_alternative(html, subtype="html")

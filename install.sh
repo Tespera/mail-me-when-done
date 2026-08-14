@@ -138,7 +138,9 @@ cat > "$CONF_DIR/config" <<EOF
 # mail-me-when-done 配置（install.sh 生成）
 TO=$ADDR
 FROM=$ADDR
-FROM_NAME=Claude Code
+# 发件人显示名默认随发信的 AI 工具自动切换（Claude Code / Codex …）；
+# 想固定成某个名字就在下一行填上
+FROM_NAME=
 EOF
 ok "已生成 ${CONF_DIR}/config"
 

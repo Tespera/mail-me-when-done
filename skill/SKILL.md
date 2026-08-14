@@ -14,11 +14,13 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
 
    ```bash
    python3 <本技能目录>/scripts/send_report.py report.md \
-     -s "任务完成：<一句话主题>" --status success
+     -s "任务完成：<一句话主题>" --status success --agent "<你的产品名>"
    ```
 
    `<本技能目录>` 即本 SKILL.md 所在目录（Claude Code 通常为 `~/.claude/skills/email-report`，
    Codex 为 `~/.codex/skills/email-report`）。
+   `--agent` 填你自己的产品名（如 `Claude Code`、`Codex`）——邮件的发件人显示名、
+   刊头图、页脚署名会随之切换，别替其他工具署名。
 
    `--status` 按实际情况选 `success` / `partial` / `failed` / `info`（进度汇报用 info），主题前缀与状态保持一致（任务完成/部分完成/任务失败/进度汇报）。
 3. 验证：脚本 exit 0 只代表已提交给本机 Postfix。等 5 秒后运行 `mailq`——队列为空即已交给上游邮件服务器；有滞留条目就把队列内容如实报告在对话里，不要声称"已送达"。

@@ -41,7 +41,7 @@ cd mail-me-when-done
 
 ### Codex 与其他 AI 工具
 
-- **Claude Code / Codex (ChatGPT)**：`install.sh` 内置支持，装给谁由向导询问。
+- **Claude Code / Codex (ChatGPT)**：`install.sh` 内置支持，装给谁由向导询问。邮件的发件人名、刊头、页脚署名会随实际发信的工具自动切换（谁干的活谁署名）。
 - **其他工具（Cursor、Gemini CLI、Copilot、Windsurf…）**：本技能遵循 Agent Skills 开放规范，手动装也简单：
   1. 跑 `install.sh` 时选「都不装」（只配 Postfix 与发送脚本）；
   2. 把仓库里的 `skill/` 目录拷到你工具的 skills 目录（或把 `SKILL.md` 的要点写进它的规则文件，如 `AGENTS.md`）；
@@ -98,7 +98,7 @@ python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
   }
   ```
 
-- **`masthead.png`** — 页眉图（建议 1280×168，即 640×84 的 2x）。页眉是随邮件内嵌的图片，不受邮件 CSS 的任何限制，想怎么设计怎么设计——这也是各家精致事务邮件的通用做法。
+- **`masthead*.png`** — 页眉图（建议 1280×168，即 640×84 的 2x）。按发信工具自动选用：`masthead-claude.png` / `masthead-codex.png` / `masthead.png`（通用兜底），同名文件放配置目录即可逐个覆盖。页眉是随邮件内嵌的图片，不受邮件 CSS 的任何限制，想怎么设计怎么设计——这也是各家精致事务邮件的通用做法。
 
 防缩放排版、样式内联、图片内嵌这些邮件 HTML 的底层处理在脚本里，不会被自定义模板破坏。唯一要守的规矩：别在模板里引入不折行的超宽元素，否则手机客户端会把整封邮件等比缩小。
 
