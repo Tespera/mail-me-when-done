@@ -14,7 +14,7 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
 
    ```bash
    python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
-     -s "[Claude] 任务完成：<一句话主题>" --status success
+     -s "任务完成：<一句话主题>" --status success
    ```
 
    `--status` 按实际情况选 `success` / `partial` / `failed` / `info`（进度汇报用 info），主题前缀与状态保持一致（任务完成/部分完成/任务失败/进度汇报）。

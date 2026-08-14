@@ -28,6 +28,8 @@ mail-me-when-done 项目核心脚本: https://github.com/<your-name>/mail-me-whe
                     键为 TAG_STYLES 里的标签名，值为完整内联 CSS，逐键覆盖。
     masthead.png    页眉图（建议 1280x168，即 640x84 的 2x)，缺省用技能自带 assets/masthead.png。
                     页眉不受邮件 CSS 限制——它是一张随邮件内嵌的图片，可任意设计。
+    status-*.png    状态横幅图（status-success / partial / failed / info .png，建议宽 1280），
+                    缺省用技能自带资产；资产缺失时自动退回文字戳记。
 
 图片: Markdown 里用本地路径引用（![说明](/绝对路径/xxx.png)），
       会自动内嵌进邮件（cid 附件），收件端无需联网加载。
@@ -59,8 +61,17 @@ except ImportError:
 
 USER_DIR = Path.home() / ".config" / "email-report"
 CONFIG_PATH = USER_DIR / "config"
-DEFAULT_TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "template.html"
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+DEFAULT_TEMPLATE = ASSETS_DIR / "template.html"
 SENDMAIL = "/usr/sbin/sendmail"
+
+
+def find_asset(name: str) -> Path | None:
+    """用户目录（~/.config/email-report/）优先，其次技能自带 assets/"""
+    for p in (USER_DIR / name, ASSETS_DIR / name):
+        if p.is_file():
+            return p
+    return None
 
 
 def load_config() -> dict:
@@ -85,38 +96,45 @@ FROM_NAME = (_cfg.get("FROM_NAME", "") or "Claude Code").replace(" ", "\u00a0")
 FONT_TEXT = ("-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',"
              "Helvetica,Arial,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif")
 FONT_MONO = "'SF Mono',Menlo,Consolas,'Liberation Mono',monospace"
+# 标题用衬线：Georgia 是邮件安全字体里最有编辑气质的，中文回退宋体（Apple 设备有 Songti SC）
+FONT_SERIF = "Georgia,'Times New Roman','Songti SC',STSong,SimSun,serif"
 
 # 邮件客户端普遍剥离 <style> 块，样式必须内联到每个标签上才可靠。
 # 手机端字号以 15px 正文为基准；防缩放的关键是任何元素都不得超过容器宽度
 # （pre 折行、长链接/长路径可断行、单元格可断词），否则客户端会整体缩小页面。
+# 编辑部档案风：衬线标题、暖墨色系、栏线分节、表头粗墨线。
+# 全篇唯一的品牌彩是陶土橙(#d97757 系)，状态戳是唯一的功能彩。
 TAG_STYLES = {
-    "h1": ("margin:0 0 14px;font-size:23px;line-height:1.3;font-weight:700;"
-           "letter-spacing:-0.3px;color:#1d1d1f;"),
-    "h2": ("margin:30px 0 10px;font-size:18px;line-height:1.35;font-weight:700;"
-           "letter-spacing:-0.2px;color:#1d1d1f;"),
-    "h3": "margin:22px 0 8px;font-size:16px;font-weight:600;color:#1d1d1f;",
-    "h4": ("margin:18px 0 8px;font-size:13px;font-weight:600;letter-spacing:0.5px;"
-           "color:#86868b;"),
-    "p": "margin:0 0 14px;font-size:15px;line-height:1.8;color:#3a3a3c;",
+    "h1": ("margin:0 0 12px;font-family:" + FONT_SERIF + ";font-size:24px;"
+           "line-height:1.35;font-weight:700;color:#1c1917;"),
+    "h2": ("margin:32px 0 12px;padding-top:16px;border-top:1px solid #e7e5e4;"
+           "font-family:" + FONT_SERIF + ";font-size:19px;line-height:1.4;"
+           "font-weight:700;color:#1c1917;"),
+    "h3": "margin:22px 0 8px;font-size:15px;font-weight:600;color:#1c1917;",
+    "h4": ("margin:18px 0 8px;font-size:12px;font-weight:600;letter-spacing:1.5px;"
+           "color:#a8a29e;"),
+    "p": "margin:0 0 14px;font-size:15px;line-height:1.85;color:#3f3b36;",
     "ul": "margin:0 0 16px;padding-left:20px;",
     "ol": "margin:0 0 16px;padding-left:20px;",
-    "li": "margin:0 0 6px;font-size:15px;line-height:1.8;color:#3a3a3c;",
-    "a": "color:#0066cc;text-decoration:none;word-break:break-all;",
-    "code": ("font-family:" + FONT_MONO + ";font-size:13px;background:#f5f5f7;"
-             "border-radius:4px;padding:2px 5px;color:#ad3da4;word-break:break-all;"),
-    "pre": ("margin:0 0 16px;padding:14px 16px;background:#f5f5f7;border-radius:10px;"
+    "li": "margin:0 0 7px;font-size:15px;line-height:1.8;color:#3f3b36;",
+    "a": "color:#c2410c;text-decoration:none;word-break:break-all;",
+    "code": ("font-family:" + FONT_MONO + ";font-size:13px;background:#f6f3ef;"
+             "border-radius:4px;padding:2px 5px;color:#9a3412;word-break:break-all;"),
+    "pre": ("margin:0 0 16px;padding:14px 16px;background:#faf9f7;"
+            "border:1px solid #eae7e2;border-radius:8px;"
             "white-space:pre-wrap;word-break:break-word;"),
-    "blockquote": ("margin:0 0 16px;padding:2px 0 2px 14px;border-left:2px solid #d2d2d7;"
-                   "color:#6e6e73;"),
+    "blockquote": ("margin:0 0 16px;padding:2px 0 2px 14px;border-left:2px solid #d97757;"
+                   "color:#6b655e;"),
     "table": "border-collapse:collapse;width:100%;margin:0 0 18px;",
-    "th": ("text-align:left;padding:8px 10px;font-size:12px;font-weight:600;"
-           "letter-spacing:0.6px;color:#86868b;border-bottom:1px solid #d2d2d7;"
-           "word-break:break-word;"),
-    "td": ("padding:10px 10px;font-size:14px;color:#3a3a3c;"
-           "border-bottom:1px solid #e8e8ed;word-break:break-word;"),
-    "img": "max-width:100%;height:auto;border-radius:10px;display:block;margin:6px 0 16px;",
-    "hr": "border:none;border-top:1px solid #e8e8ed;margin:26px 0;",
-    "strong": "font-weight:600;color:#1d1d1f;",
+    "th": ("text-align:left;padding:9px 10px;font-size:11px;font-weight:700;"
+           "letter-spacing:1.2px;color:#78716c;border-top:2px solid #1c1917;"
+           "border-bottom:1px solid #d6d3d0;word-break:break-word;"),
+    "td": ("padding:10px 10px;font-size:14px;color:#3f3b36;"
+           "border-bottom:1px solid #ece9e4;word-break:break-word;"),
+    "img": ("max-width:100%;height:auto;border-radius:8px;border:1px solid #eae7e2;"
+            "display:block;margin:6px 0 16px;"),
+    "hr": "border:none;border-top:1px solid #e7e5e4;margin:26px 0;",
+    "strong": "font-weight:600;color:#1c1917;",
 }
 
 # 用户样式覆盖：~/.config/email-report/styles.json 逐键覆盖 TAG_STYLES
@@ -128,12 +146,12 @@ if _styles_file.is_file():
     except ValueError as e:
         print(f"警告: styles.json 解析失败，已忽略: {e}", file=sys.stderr)
 
-# 状态只用一枚色点 + 小字（药丸徽章太"产品营销"，事务邮件克制为上）
+# 状态 = 印章：等宽字体、宽字距、细彩边框，呼应"机器盖章确认"的隐喻
 STATUS_BADGES = {
-    "success": ("#248a3d", "●&nbsp;&nbsp;任务完成"),
-    "partial": ("#b25000", "●&nbsp;&nbsp;部分完成"),
-    "failed":  ("#d70015", "●&nbsp;&nbsp;任务失败"),
-    "info":    ("#0071e3", "●&nbsp;&nbsp;状态报告"),
+    "success": ("#2b8a3e", "任务完成"),
+    "partial": ("#b45309", "部分完成"),
+    "failed":  ("#c92a2a", "任务失败"),
+    "info":    ("#1971c2", "状态报告"),
 }
 
 
@@ -185,8 +203,19 @@ def build_html(body_html: str, status: str | None, preheader: str) -> str:
     status_line = ""
     if status:
         fg, label = STATUS_BADGES[status]
-        status_line = (f'<p style="margin:0 0 16px;font-size:12px;font-weight:600;'
-                       f'letter-spacing:2px;color:{fg};">{label}</p>')
+        if find_asset(f"status-{status}.png"):
+            # 状态横幅：预渲染图片（完成=彩纸庆贺/部分=半程线/失败=断线/进度=摩尔斯线），
+            # 不受邮件 CSS 限制；{{STATUSIMG}} 由 main 注入 cid
+            status_line = (f'<img src="{{{{STATUSIMG}}}}" alt="{label}" width="640" '
+                           'style="width:100%;max-width:640px;height:auto;display:block;'
+                           'margin:0 0 10px;">')
+        else:
+            # 找不到横幅图时退回文字戳记
+            status_line = (
+                f'<div style="margin:0 0 20px;"><span style="display:inline-block;'
+                f'font-family:{FONT_MONO};font-size:12px;font-weight:700;'
+                f'letter-spacing:3px;color:{fg};border:1.5px solid {fg};'
+                f'border-radius:4px;padding:6px 9px 6px 12px;">{label}</span></div>')
     # 用 token 逐个替换而不是 str.format：模板里的 CSS 花括号不需要转义，用户改模板更省心
     tpl = load_template()
     tokens = {
@@ -237,16 +266,21 @@ def main():
 
     # 页眉图：模板含 {{MASTHEAD}} 时注入 cid 引用并作为内嵌附件发送
     if "{{MASTHEAD}}" in html:
-        mh = USER_DIR / "masthead.png"
-        if not mh.is_file():
-            mh = Path(__file__).resolve().parent.parent / "assets" / "masthead.png"
-        if mh.is_file():
+        mh = find_asset("masthead.png")
+        if mh:
             cid = make_msgid(domain="claude.local")[1:-1]
             html = html.replace("{{MASTHEAD}}", f"cid:{cid}")
             images.insert(0, (mh, cid))
         else:
             # 找不到页眉图就移除整个 img 标签，避免收件端裂图
             html = re.sub(r"<img[^>]*\{\{MASTHEAD\}\}[^>]*>", "", html)
+
+    # 状态横幅图：build_html 仅在资产存在时才会写入 {{STATUSIMG}}
+    if "{{STATUSIMG}}" in html:
+        banner = find_asset(f"status-{args.status}.png")
+        cid = make_msgid(domain="claude.local")[1:-1]
+        html = html.replace("{{STATUSIMG}}", f"cid:{cid}")
+        images.insert(0, (banner, cid))
 
     msg = EmailMessage()
     msg["Subject"] = args.subject

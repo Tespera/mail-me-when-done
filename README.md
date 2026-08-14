@@ -71,7 +71,7 @@ echo "备份完成" | mail -s "每日备份" you@example.com
 
 # 富文本报告（Markdown → 内联样式 HTML，本地图片自动内嵌）
 python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
-  -s "[Claude] 任务完成：数据迁移" --status success
+  -s "任务完成：数据迁移" --status success
 ```
 
 `--status` 四档：`success` 绿 / `partial` 橙 / `failed` 红 / `info` 蓝。
