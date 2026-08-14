@@ -29,7 +29,7 @@ macOS 自带 Postfix       按需唤醒，SASL 认证
 
 ## 安装
 
-前提：macOS + [Claude Code](https://claude.com/claude-code) + 一个支持 SMTP 的邮箱。
+前提：macOS + 一个 AI 编码工具（[Claude Code](https://claude.com/claude-code) 与 [Codex](https://openai.com/codex) 由安装向导直接支持）+ 一个支持 SMTP 的邮箱。
 
 ```bash
 git clone https://github.com/tespera/mail-me-when-done.git
@@ -37,7 +37,15 @@ cd mail-me-when-done
 ./install.sh
 ```
 
-向导会带你走完全程：选服务商 → 填邮箱和授权码 → 自动配置 Postfix → 装技能 → 发测试邮件。收到测试邮件即成功。
+向导会带你走完全程：选服务商 → 填邮箱和授权码 → 自动配置 Postfix → 选择给 Claude Code / Codex（或都装）装技能 → 发测试邮件。收到测试邮件即成功。
+
+### Codex 与其他 AI 工具
+
+- **Claude Code / Codex (ChatGPT)**：`install.sh` 内置支持，装给谁由向导询问。
+- **其他工具（Cursor、Gemini CLI、Copilot、Windsurf…）**：本技能遵循 Agent Skills 开放规范，手动装也简单：
+  1. 跑 `install.sh` 时选「都不装」（只配 Postfix 与发送脚本）；
+  2. 把仓库里的 `skill/` 目录拷到你工具的 skills 目录（或把 `SKILL.md` 的要点写进它的规则文件，如 `AGENTS.md`）；
+  3. 发报告就是一条命令：`python3 <skill目录>/scripts/send_report.py report.md -s "主题" --status success`——任何能执行 shell 命令的 AI 工具都能用。
 
 ### 支持的邮箱服务商
 
@@ -142,7 +150,7 @@ Postfix 恢复为仅本地投递，技能与配置全部移除。
 
 **What**: Tell Claude Code *"email me when done"* before leaving work. When the (possibly hours-long) task finishes — success or failure — you get a polished HTML report in your inbox: what was done, key results, blockers, with screenshots embedded.
 
-**How**: macOS ships with a dormant Postfix. `install.sh` configures it as an authenticated relay to your mail provider (QQ/163/Gmail/Outlook/iCloud/Aliyun/custom), installs a Claude Code skill, and sends a test email. No third-party service, no API key, no daemon.
+**How**: macOS ships with a dormant Postfix. `install.sh` configures it as an authenticated relay to your mail provider (QQ/163/Gmail/Outlook/iCloud/Aliyun/custom), installs the skill for Claude Code and/or Codex (your pick), and sends a test email. No third-party service, no API key, no daemon. Other agents (Cursor, Gemini CLI, …) work too — the skill follows the open Agent Skills format, and any agent that can run shell commands can call the sender script directly.
 
 ```bash
 git clone https://github.com/tespera/mail-me-when-done.git

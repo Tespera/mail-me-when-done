@@ -20,7 +20,7 @@ cd mail-me-when-done
 ./install.sh
 ```
 
-向导会让你选邮箱服务商（QQ/Foxmail、163、126、Gmail、Outlook、iCloud、阿里云、自定义 SMTP 都支持）、填授权码，然后自动配置 Postfix、安装 Claude Code 技能、发一封测试邮件。收到测试邮件就算装完了。
+向导会让你选邮箱服务商（QQ/Foxmail、163、126、Gmail、Outlook、iCloud、阿里云、自定义 SMTP 都支持）、填授权码，然后自动配置 Postfix、安装技能、发一封测试邮件。收到测试邮件就算装完了。技能装给 Claude Code 还是 Codex（ChatGPT）由向导询问，两个都装也行；其他 AI 工具（Cursor、Gemini CLI 之类）也能用——它说到底就是一份说明书加一个发送脚本，照 README 手动放进对应目录即可。
 
 下面说说这东西是怎么来的。
 

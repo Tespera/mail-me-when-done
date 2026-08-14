@@ -1,7 +1,7 @@
 #!/bin/bash
 # mail-me-when-done 一键安装：
 #   1. 把 macOS 自带 Postfix 配成你邮箱的发信中继（支持主流服务商）
-#   2. 安装 email-report 技能到 ~/.claude/skills/（Claude Code "做完邮件通知我"）
+#   2. 安装 email-report 技能（支持 Claude Code 与 Codex，可选）
 #   3. 发一封测试邮件验证全链路
 # 用法：./install.sh   （普通用户运行，脚本内部在需要时请求 sudo）
 set -euo pipefail
@@ -119,17 +119,43 @@ FROM_NAME=Claude Code
 EOF
 ok "  已生成 $CONF_DIR/config"
 
-# ── 5. 安装 Claude Code 技能 ─────────────────────────────────────
-SKILL_DST="$HOME/.claude/skills/email-report"
-mkdir -p "$HOME/.claude/skills"
-rm -rf "$SKILL_DST"
-cp -R "$SCRIPT_DIR/skill" "$SKILL_DST"
-ok "  技能已安装到 $SKILL_DST"
+# ── 5. 安装技能（Claude Code / Codex 均支持） ────────────────────
+echo ""
+echo "把技能装给哪个 AI 工具？"
+echo "  1) Claude Code"
+echo "  2) Codex (ChatGPT)"
+echo "  3) 两个都装"
+echo "  4) 都不装（只配邮局与发送脚本，稍后按 README 手动装给其他工具）"
+read -rp "序号 [1-4]（默认 1）: " TOOL_CHOICE
+TOOL_CHOICE="${TOOL_CHOICE:-1}"
+
+SKILL_BASES=""
+case "$TOOL_CHOICE" in
+  1) SKILL_BASES="$HOME/.claude/skills" ;;
+  2) SKILL_BASES="$HOME/.codex/skills" ;;
+  3) SKILL_BASES="$HOME/.claude/skills $HOME/.codex/skills" ;;
+  4) SKILL_BASES="" ;;
+  *) die "无效序号: $TOOL_CHOICE" ;;
+esac
+
+FIRST_SKILL=""
+for base in $SKILL_BASES; do
+  mkdir -p "$base"
+  dst="$base/email-report"
+  rm -rf "$dst"
+  cp -R "$SCRIPT_DIR/skill" "$dst"
+  ok "  技能已安装到 $dst"
+  [[ -n "$FIRST_SKILL" ]] || FIRST_SKILL="$dst"
+done
+if [[ "$TOOL_CHOICE" == "2" || "$TOOL_CHOICE" == "3" ]] && ! command -v codex >/dev/null 2>&1; then
+  echo "  提示: 未检测到 codex 命令；技能已就位，Codex 装好后即可用"
+fi
 
 # ── 6. 发测试邮件验证全链路 ──────────────────────────────────────
+SENDER="${FIRST_SKILL:-$SCRIPT_DIR/skill}/scripts/send_report.py"
 bold "发送测试邮件..."
-printf '**mail-me-when-done 安装成功。**\n\n以后对 Claude Code 说"做完邮件通知我"，任务结束时你就会收到这样的报告邮件。\n\n- 手动发送: `echo "内容" | mail -s "标题" %s`\n- 富文本报告: `python3 ~/.claude/skills/email-report/scripts/send_report.py report.md -s "主题"`\n' "$ADDR" \
-  | python3 "$SKILL_DST/scripts/send_report.py" - -s "[mail-me-when-done] 安装成功" --status success
+printf '**mail-me-when-done 安装成功。**\n\n以后对你的 AI 编码工具说"做完邮件通知我"，任务结束时你就会收到这样的报告邮件。\n\n- 手动发送: `echo "内容" | mail -s "标题" %s`\n- 富文本报告: `python3 %s report.md -s "主题"`\n' "$ADDR" "$SENDER" \
+  | python3 "$SENDER" - -s "[mail-me-when-done] 安装成功" --status success
 
 sleep 5
 if mailq | grep -q "empty"; then

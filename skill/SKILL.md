@@ -13,9 +13,12 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
 2. 任务结束时（完成、部分完成、失败、被阻塞都算"结束"）：把报告写成 Markdown 文件，然后发送：
 
    ```bash
-   python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
+   python3 <本技能目录>/scripts/send_report.py report.md \
      -s "任务完成：<一句话主题>" --status success
    ```
+
+   `<本技能目录>` 即本 SKILL.md 所在目录（Claude Code 通常为 `~/.claude/skills/email-report`，
+   Codex 为 `~/.codex/skills/email-report`）。
 
    `--status` 按实际情况选 `success` / `partial` / `failed` / `info`（进度汇报用 info），主题前缀与状态保持一致（任务完成/部分完成/任务失败/进度汇报）。
 3. 验证：脚本 exit 0 只代表已提交给本机 Postfix。等 5 秒后运行 `mailq`——队列为空即已交给上游邮件服务器；有滞留条目就把队列内容如实报告在对话里，不要声称"已送达"。
