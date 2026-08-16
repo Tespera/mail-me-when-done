@@ -7,6 +7,7 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
 用法:
     python3 send_report.py report.md -s "邮件主题"
     python3 send_report.py report.md -s "主题" --status success
+    python3 send_report.py report.md -s "主题" --attach build.log --attach dist/app.zip
     cat report.md | python3 send_report.py - -s "主题"
 
 参数:
@@ -17,6 +18,7 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
     --agent              发信的 AI 工具名（如 "Claude Code"、"Codex"）。
                          发件人显示名、刊头图、页脚署名三处联动切换；
                          不传时依次回退: 配置 FROM_NAME → CLAUDECODE 环境变量 → "AI"
+    --attach             附件路径，可重复指定；带附件时图片改用 data URI 内联（见下）
 
 配置文件 ~/.config/email-report/config（install.sh 自动生成）:
     TO=you@example.com          # 默认收件人
@@ -40,6 +42,11 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
       会自动内嵌进邮件（cid 附件），收件端无需联网加载。
       http(s) 外链图片保持原样（部分邮箱默认不显示外链图）。
 
+附件: --attach 可重复指定。带附件时，邮件里的图片（刊头、状态横幅、正文插图）
+      会自动从 cid 改为 base64 data URI 内联 —— 部分邮箱（如 QQ 邮箱 / Foxmail）
+      在带附件的邮件里不解析 cid，图片会掉出正文变成附件。
+      代价是 HTML 体积增大约图片的 1.4 倍；Gmail 网页版对 data URI 支持不佳。
+
 设计: 纯白背景、居中细字标、发丝线分割、近乎单色的克制配色。
       PC 端固定 640px（width 属性兜底），
       手机端流式收缩到屏宽（max-width），全部样式内联。
@@ -48,6 +55,7 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
 """
 
 import argparse
+import base64
 import json
 import mimetypes
 import os
@@ -57,6 +65,9 @@ import subprocess
 import sys
 from datetime import datetime
 from email.message import EmailMessage
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from email.utils import formataddr, make_msgid
 from pathlib import Path
 
@@ -270,8 +281,15 @@ def main():
     ap.add_argument("--status", choices=sorted(STATUS_BADGES), help="状态标记")
     ap.add_argument("--agent", default="",
                     help="发信的 AI 工具名（如 'Claude Code'、'Codex'），影响发件人名/刊头/页脚署名")
+    ap.add_argument("--attach", action="append", default=[], metavar="FILE",
+                    help="附件路径，可重复指定；带附件时内嵌图自动改用 data URI")
     args = ap.parse_args()
     agent = resolve_agent(args.agent)
+
+    attachments = [Path(p).expanduser() for p in args.attach]
+    for p in attachments:
+        if not p.is_file():
+            sys.exit(f"找不到附件: {p}")
 
     if not args.to:
         sys.exit(f"未指定收件人：请用 --to，或在 {CONFIG_PATH} 配置 TO=...\n"
@@ -315,27 +333,63 @@ def main():
         html = html.replace("{{STATUSIMG}}", f"cid:{cid}")
         images.insert(0, (banner, cid))
 
-    msg = EmailMessage()
-    msg["Subject"] = args.subject
-    msg["From"] = formataddr((agent.replace(" ", NBSP), FROM_ADDR))
-    msg["To"] = args.to
-    msg.set_content(plain)                      # 纯文本兜底（原始 Markdown）
-    msg.add_alternative(html, subtype="html")
+    sender = formataddr((agent.replace(" ", NBSP), FROM_ADDR))
 
-    html_part = msg.get_payload()[1]
-    for path, cid in images:
-        ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-        maintype, subtype = ctype.split("/", 1)
-        html_part.add_related(path.read_bytes(), maintype=maintype,
-                              subtype=subtype, cid=f"<{cid}>")
+    if attachments:
+        # 带附件时部分邮箱不解析 cid，把图片内联成 data URI（见文件头「附件」）
+        for path, cid in images:
+            mime = mimetypes.guess_type(str(path))[0] or "image/png"
+            b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+            html = html.replace(f"cid:{cid}", f"data:{mime};base64,{b64}")
+        if "cid:" in html:
+            sys.exit("内部错误: 仍有未内联的 cid 引用，收件端会裂图")
+
+        msg = MIMEMultipart("mixed")
+        msg["Subject"] = args.subject
+        msg["From"] = sender
+        msg["To"] = args.to
+        alt = MIMEMultipart("alternative")
+        alt.attach(MIMEText(plain, "plain", "utf-8"))   # 纯文本兜底（原始 Markdown）
+        alt.attach(MIMEText(html, "html", "utf-8"))
+        msg.attach(alt)
+        for p in attachments:
+            ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+            maintype, subtype = ctype.split("/", 1)
+            data = p.read_bytes()
+            part = (MIMEText(data.decode("utf-8", "replace"), subtype, "utf-8")
+                    if maintype == "text" else MIMEApplication(data, _subtype=subtype))
+            part.add_header("Content-Disposition", "attachment", filename=p.name)
+            msg.attach(part)
+    else:
+        # 无附件：cid 内嵌，HTML 体积更小
+        msg = EmailMessage()
+        msg["Subject"] = args.subject
+        msg["From"] = sender
+        msg["To"] = args.to
+        msg.set_content(plain)                      # 纯文本兜底（原始 Markdown）
+        msg.add_alternative(html, subtype="html")
+
+        html_part = msg.get_payload()[1]
+        for path, cid in images:
+            ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            maintype, subtype = ctype.split("/", 1)
+            html_part.add_related(path.read_bytes(), maintype=maintype,
+                                  subtype=subtype, cid=f"<{cid}>")
 
     r = subprocess.run([SENDMAIL, "-t", "-oi"], input=msg.as_bytes(),
                        capture_output=True)
     if r.returncode != 0:
         sys.exit(f"sendmail 提交失败 (exit {r.returncode}): "
                  f"{r.stderr.decode(errors='replace')}")
+    detail = []
+    if images:
+        detail.append(f"内嵌图片 {len(images)} 张"
+                      + ("（data URI）" if attachments else ""))
+    if attachments:
+        kb = sum(p.stat().st_size for p in attachments) // 1024
+        detail.append(f"附件 {len(attachments)} 个 / {kb}K")
     print(f"已提交投递: '{args.subject}' -> {args.to}"
-          f"{f'（内嵌图片 {len(images)} 张）' if images else ''}")
+          + (f"（{'，'.join(detail)}）" if detail else ""))
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@
 Claude Code 完成任务
    │  写 Markdown 报告（含截图）
    ▼
-send_report.py           渲染成内联样式 HTML + 图片 cid 内嵌
+send_report.py           渲染成内联样式 HTML + 图片内嵌 + 可选附件
    │  /usr/sbin/sendmail
    ▼
 macOS 自带 Postfix       按需唤醒，SASL 认证
@@ -80,9 +80,16 @@ echo "备份完成" | mail -s "每日备份" you@example.com
 # 富文本报告（Markdown → 内联样式 HTML，本地图片自动内嵌）
 python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
   -s "任务完成：数据迁移" --status success
+
+# 带上任务产出的文件（可重复指定）
+python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
+  -s "任务完成：构建发布" --status success \
+  --attach dist/app.zip --attach build.log
 ```
 
 `--status` 四档：`success` 绿 / `partial` 橙 / `failed` 红 / `info` 蓝。
+
+`--attach` 随信发送附件。带附件时脚本会自动把邮件里的图片改成 data URI 内联——部分邮箱（QQ 邮箱 / Foxmail）在带附件的邮件里不解析 `cid`，图片会掉出正文变成附件。
 
 ### 自定义邮件模板
 
@@ -157,7 +164,7 @@ git clone https://github.com/tespera/mail-me-when-done.git
 cd mail-me-when-done && ./install.sh
 ```
 
-Manual use: `python3 ~/.claude/skills/email-report/scripts/send_report.py report.md -s "Subject" --status success` renders Markdown to inline-styled HTML (mobile-safe, images embedded via cid) and sends through local Postfix.
+Manual use: `python3 ~/.claude/skills/email-report/scripts/send_report.py report.md -s "Subject" --status success [--attach FILE ...]` renders Markdown to inline-styled HTML (mobile-safe, images embedded) and sends through local Postfix.
 
 **Security**: credentials live only in root-owned `/etc/postfix/sasl_passwd` (mode 600); Postfix stays loopback-only. Uninstall with `./uninstall.sh`.
 

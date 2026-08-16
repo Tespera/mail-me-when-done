@@ -23,6 +23,14 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
    刊头图、页脚署名会随之切换，别替其他工具署名。
 
    `--status` 按实际情况选 `success` / `partial` / `failed` / `info`（进度汇报用 info），主题前缀与状态保持一致（任务完成/部分完成/任务失败/进度汇报）。
+
+   任务产出了文件（构建产物、日志、生成的文档等），用 `--attach` 随信带上，可重复指定：
+
+   ```bash
+   python3 <本技能目录>/scripts/send_report.py report.md \
+     -s "任务完成：<一句话主题>" --status success \
+     --attach dist/app.zip --attach build.log
+   ```
 3. 验证：脚本 exit 0 只代表已提交给本机 Postfix。等 5 秒后运行 `mailq`——队列为空即已交给上游邮件服务器；有滞留条目就把队列内容如实报告在对话里，不要声称"已送达"。
 4. 在对话的最终回复里说明邮件已发送及 mailq 验证结果。
 
@@ -63,6 +71,8 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
 - 位置参数：Markdown 文件路径（`-` 表示 stdin）；`-s` 邮件主题（必填）
 - `--to`：默认读 `~/.config/email-report/config` 的 `TO`
 - `--status success|partial|failed|info`：邮件顶部对应颜色的状态点
+- `--attach FILE`：随信发送附件，可重复指定。带附件时脚本会自动把邮件里的图片
+  改为 data URI 内联（部分邮箱在带附件的邮件里不解析 cid，图片会掉出正文变成附件）
 - 支持表格、代码块、引用块、内嵌图片
 - 用户自定义模板/样式：`~/.config/email-report/template.html`（整体框架）与 `styles.json`（按标签覆盖样式），存在即生效，缺省用技能自带 `assets/template.html` 与内置样式
 
