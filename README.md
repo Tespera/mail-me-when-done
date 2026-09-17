@@ -85,17 +85,33 @@ python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
 python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
   -s "任务完成：构建发布" --status success \
   --attach dist/app.zip --attach build.log
+
+# 页脚显示耗时：任务开始时 `date +%s` 记一个数，发信时传进来
+python3 ~/.claude/skills/email-report/scripts/send_report.py report.md \
+  -s "任务完成：全量回归" --status success --started 1758078000
 ```
 
 `--status` 四档：`success` 绿 / `partial` 橙 / `failed` 红 / `info` 蓝。
 
 `--attach` 随信发送附件。带附件时脚本会自动把邮件里的图片改成 data URI 内联——部分邮箱（QQ 邮箱 / Foxmail）在带附件的邮件里不解析 `cid`，图片会掉出正文变成附件。
 
+`--started` 任务开始时间（`date +%s` 的 epoch 秒，或 ISO8601），页脚多一行"耗时 2 小时 13 分"；已有可靠读数时也可以用 `--duration "约 2 小时"` 直接给文本。不传就不显示，脚本不会替你估。
+
+### 页脚时间的时区
+
+页脚时间和邮件 `Date` 头默认跟随系统本地时区。**AI 工具的启动命令常带着 `TZ` 环境变量**（例如 `TZ="Europe/Oslo" claude`），进程里的"本地时间"就跟着漂，收到的报告时间对不上。想钉死时区，在 `~/.config/email-report/config` 里写：
+
+```
+TIMEZONE=Asia/Shanghai      # IANA 时区名，或 +08:00 这类固定偏移
+```
+
+页脚会显示成 `2026-09-17 11:05 (UTC+8)`，`Date` 头同步用该偏移。重装不会覆盖这一行。
+
 ### 自定义邮件模板
 
 默认模板走克制路线：白底、细分割线、近乎单色。想换风格**不用改代码**，在 `~/.config/email-report/` 下放两个可选文件即可，存在即生效，升级/重装不丢：
 
-- **`template.html`** — 整体框架（页眉字标、页脚签名、布局）。从技能自带的 `skill/assets/template.html` 复制一份来改，注意保留占位符：`{{CONTENT}}` 报告正文、`{{STATUS_LINE}}` 状态行、`{{PREHEADER}}` 预览摘要、`{{HOST}}` 主机名、`{{NOW}}` 时间、`{{FONT_TEXT}}` 字体栈。
+- **`template.html`** — 整体框架（页眉字标、页脚签名、布局）。从技能自带的 `skill/assets/template.html` 复制一份来改，注意保留占位符：`{{CONTENT}}` 报告正文、`{{STATUS_LINE}}` 状态行、`{{PREHEADER}}` 预览摘要、`{{HOST}}` 主机名、`{{NOW}}` 发送时间（含 UTC 偏移）、`{{DURATION}}` 耗时（自带前置分隔符与 nowrap，没传耗时时是空串）、`{{FONT_TEXT}}` 字体栈。
 - **`styles.json`** — 按元素覆盖字号配色，键是标签名、值是完整内联 CSS，逐键覆盖，例如：
 
   ```json
@@ -164,7 +180,7 @@ git clone https://github.com/tespera/mail-me-when-done.git
 cd mail-me-when-done && ./install.sh
 ```
 
-Manual use: `python3 ~/.claude/skills/email-report/scripts/send_report.py report.md -s "Subject" --status success [--attach FILE ...]` renders Markdown to inline-styled HTML (mobile-safe, images embedded) and sends through local Postfix.
+Manual use: `python3 ~/.claude/skills/email-report/scripts/send_report.py report.md -s "Subject" --status success [--attach FILE ...] [--started EPOCH]` renders Markdown to inline-styled HTML (mobile-safe, images embedded) and sends through local Postfix. `--started` adds an elapsed-time line to the footer; set `TIMEZONE=` in `~/.config/email-report/config` to pin the footer/`Date` timezone (agents are often launched with a `TZ` env var that shifts it).
 
 **Security**: credentials live only in root-owned `/etc/postfix/sasl_passwd` (mode 600); Postfix stays loopback-only. Uninstall with `./uninstall.sh`.
 

@@ -9,12 +9,19 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
 
 ## 流程
 
-1. 用户约定了"做完邮件通知我"后，任务过程中把值得展示的截图/图表存到一个固定目录（如工作目录下 `report-assets/`），写报告时引用。
+1. 用户约定了"做完邮件通知我"后，**立刻记下任务开始时间**（页脚的耗时靠它，事后补不出来）：
+
+   ```bash
+   date +%s   # 记住这个数字，发信时原样传给 --started
+   ```
+
+   任务过程中把值得展示的截图/图表存到一个固定目录（如工作目录下 `report-assets/`），写报告时引用。
 2. 任务结束时（完成、部分完成、失败、被阻塞都算"结束"）：把报告写成 Markdown 文件，然后发送：
 
    ```bash
    python3 <本技能目录>/scripts/send_report.py report.md \
-     -s "任务完成：<一句话主题>" --status success --agent "<你的产品名>"
+     -s "任务完成：<一句话主题>" --status success --agent "<你的产品名>" \
+     --started <开始时的 epoch 秒>
    ```
 
    `<本技能目录>` 即本 SKILL.md 所在目录（Claude Code 通常为 `~/.claude/skills/email-report`，
@@ -73,7 +80,12 @@ description: 任务结束时给用户发送 HTML 邮件报告。用户布置任�
 - `--status success|partial|failed|info`：邮件顶部对应颜色的状态点
 - `--attach FILE`：随信发送附件，可重复指定。带附件时脚本会自动把邮件里的图片
   改为 data URI 内联（部分邮箱在带附件的邮件里不解析 cid，图片会掉出正文变成附件）
+- `--started TIME`：任务开始时间（`date +%s` 的 epoch 秒，或 ISO8601），页脚显示
+  "耗时 2 小时 13 分"。没传就不显示耗时——**不要凭感觉估一个填进去**
+- `--duration TEXT`：已有可靠耗时读数（如日志里的总用时）时直接给文本，优先于 `--started`
 - 支持表格、代码块、引用块、内嵌图片
+- 页脚时间与邮件 Date 头走 `~/.config/email-report/config` 的 `TIMEZONE`（如 `Asia/Shanghai`），
+  留空才跟随系统本地时区。别靠 `TZ` 环境变量：AI 工具常被启动命令带偏时区
 - 用户自定义模板/样式：`~/.config/email-report/template.html`（整体框架）与 `styles.json`（按标签覆盖样式），存在即生效，缺省用技能自带 `assets/template.html` 与内置样式
 
 ## 排查

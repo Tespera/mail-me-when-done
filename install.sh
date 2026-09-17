@@ -134,6 +134,9 @@ ok "Python 依赖就绪（markdown）"
 
 CONF_DIR="$HOME/.config/email-report"
 mkdir -p "$CONF_DIR"
+# 重装不该抹掉用户自己填过的时区（这一行是手写的，不是向导问出来的）
+PREV_TZ=""
+[ -f "$CONF_DIR/config" ] && PREV_TZ=$(sed -n 's/^TIMEZONE=//p' "$CONF_DIR/config" | head -1)
 cat > "$CONF_DIR/config" <<EOF
 # mail-me-when-done 配置（install.sh 生成）
 TO=$ADDR
@@ -141,6 +144,9 @@ FROM=$ADDR
 # 发件人显示名默认随发信的 AI 工具自动切换（Claude Code / Codex …）；
 # 想固定成某个名字就在下一行填上
 FROM_NAME=
+# 页脚时间与邮件 Date 头用哪个时区（IANA 名或 +08:00 这类偏移）。
+# 留空=跟随系统本地时区；AI 工具常被 TZ 环境变量带偏，填死更稳
+TIMEZONE=$PREV_TZ
 EOF
 ok "已生成 ${CONF_DIR}/config"
 

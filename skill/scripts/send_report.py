@@ -8,6 +8,7 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
     python3 send_report.py report.md -s "邮件主题"
     python3 send_report.py report.md -s "主题" --status success
     python3 send_report.py report.md -s "主题" --attach build.log --attach dist/app.zip
+    python3 send_report.py report.md -s "主题" --started 1758078000   # 页脚显示耗时
     cat report.md | python3 send_report.py - -s "主题"
 
 参数:
@@ -19,16 +20,22 @@ mail-me-when-done 项目核心脚本: https://github.com/tespera/mail-me-when-do
                          发件人显示名、刊头图、页脚署名三处联动切换；
                          不传时依次回退: 配置 FROM_NAME → CLAUDECODE 环境变量 → "AI"
     --attach             附件路径，可重复指定；带附件时图片改用 data URI 内联（见下）
+    --started            任务开始时间: `date +%s` 的 epoch 秒，或 ISO8601
+                         （2026-09-17T09:30:00）。页脚据此显示"耗时 X"
+    --duration           直接给定耗时文本（如 "约 2 小时"），优先于 --started
 
 配置文件 ~/.config/email-report/config（install.sh 自动生成）:
     TO=you@example.com          # 默认收件人
     FROM=you@example.com        # 发件地址，必须与 SMTP 登录账号一致
     FROM_NAME=Claude Code       # 发件人显示名
+    TIMEZONE=Asia/Shanghai      # 页脚时间与 Date 头的时区，留空=跟随系统本地时区
 
 自定义模板（都是可选项，放在 ~/.config/email-report/ 下，存在即生效，升级不丢）:
     template.html   整体框架。占位符: {{CONTENT}} 报告正文 / {{STATUS_LINE}} 状态行 /
                     {{MASTHEAD}} 页眉图(cid) / {{PREHEADER}} 预览摘要 / {{HOST}} 主机名 /
-                    {{NOW}} 时间 / {{FONT_TEXT}} 字体栈。缺省用技能自带 assets/template.html。
+                    {{NOW}} 发送时间(带 UTC 偏移) / {{DURATION}} 耗时(自带前置分隔符与
+                    nowrap，未提供 --started/--duration 时为空串) / {{FONT_TEXT}} 字体栈。
+                    缺省用技能自带 assets/template.html。
     styles.json     按标签覆盖元素样式，如 {"h1": "font-size:26px;color:#0b3d91;"}，
                     键为 TAG_STYLES 里的标签名，值为完整内联 CSS，逐键覆盖。
     masthead*.png   页眉图（建议 1280x168，即 640x84 的 2x)。按发信工具自动选:
@@ -63,13 +70,18 @@ import re
 import socket
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.utils import formataddr, make_msgid
+from email.utils import format_datetime, formataddr, make_msgid
 from pathlib import Path
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:       # Python < 3.9：只支持 TIMEZONE=+08:00 这类固定偏移写法
+    ZoneInfo = None
 
 try:
     import markdown
@@ -116,6 +128,69 @@ def resolve_agent(cli_agent: str) -> str:
     return (cli_agent.strip()
             or _cfg.get("FROM_NAME", "").strip()
             or ("Claude Code" if os.environ.get("CLAUDECODE") else "AI"))
+
+
+def resolve_tz():
+    """页脚时间与 Date 头用哪个时区: 配置 TIMEZONE > 系统本地时区。
+
+    不直接信 TZ 环境变量: 它很容易被启动命令或远程会话改写（实测
+    `TZ="Europe/Oslo" claude` 起的会话里，datetime.now() 全程是奥斯陆时间），
+    页脚时间就跟着漂，而报告的读者只认自己那个时区。
+    """
+    name = _cfg.get("TIMEZONE", "").strip()
+    if not name:
+        return datetime.now().astimezone().tzinfo
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(name)
+        except Exception:
+            pass
+    m = re.fullmatch(r"(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?", name, re.I)
+    if m:
+        delta = timedelta(hours=int(m.group(2)), minutes=int(m.group(3) or 0))
+        return timezone(-delta if m.group(1) == "-" else delta)
+    print(f"警告: 无法识别 TIMEZONE={name}，改用系统本地时区", file=sys.stderr)
+    return datetime.now().astimezone().tzinfo
+
+
+REPORT_TZ = resolve_tz()
+
+
+def tz_label(dt: datetime) -> str:
+    """UTC+8 / UTC-3:30 这类偏移标签——页脚要让人一眼看出这是哪个时区的时间"""
+    off = dt.utcoffset() or timedelta(0)
+    minutes = int(off.total_seconds()) // 60
+    sign = "-" if minutes < 0 else "+"
+    h, m = divmod(abs(minutes), 60)
+    return f"UTC{sign}{h}" + (f":{m:02d}" if m else "")
+
+
+def parse_started(value: str) -> datetime:
+    """--started: epoch 秒（date +%s）或 ISO8601；不带时区的按报告时区解释"""
+    v = value.strip()
+    if re.fullmatch(r"\d{9,11}(\.\d+)?", v):
+        return datetime.fromtimestamp(float(v), REPORT_TZ)
+    try:
+        dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError:
+        sys.exit(f"无法解析 --started={value}（需要 epoch 秒或 ISO8601，"
+                 "如 1758078000 / 2026-09-17T09:30:00）")
+    return dt if dt.tzinfo else dt.replace(tzinfo=REPORT_TZ)
+
+
+def human_duration(delta: timedelta) -> str:
+    """耗时只取最高两位单位: 3 天 4 小时 / 2 小时 13 分 / 45 分 12 秒 / 38 秒"""
+    secs = int(delta.total_seconds())
+    if secs < 60:
+        return f"{secs} 秒"
+    days, rem = divmod(secs, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins, sec = divmod(rem, 60)
+    if days:
+        return f"{days} 天" + (f" {hours} 小时" if hours else "")
+    if hours:
+        return f"{hours} 小时" + (f" {mins} 分" if mins else "")
+    return f"{mins} 分" + (f" {sec} 秒" if sec else "")
 
 
 def pick_masthead(agent: str):
@@ -239,7 +314,8 @@ def load_template() -> str:
     return DEFAULT_TEMPLATE.read_text(encoding="utf-8")
 
 
-def build_html(body_html: str, status: str | None, preheader: str, agent: str) -> str:
+def build_html(body_html: str, status: str | None, preheader: str, agent: str,
+               now: datetime, duration: str) -> str:
     status_line = ""
     if status:
         fg, label = STATUS_BADGES[status]
@@ -264,7 +340,11 @@ def build_html(body_html: str, status: str | None, preheader: str, agent: str) -
         "{{STATUS_LINE}}": status_line,
         "{{CONTENT}}": body_html,
         "{{HOST}}": socket.gethostname().removesuffix(".local"),
-        "{{NOW}}": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "{{NOW}}": f"{now:%Y-%m-%d %H:%M} ({tz_label(now)})",
+        # 分隔符跟着耗时一起进出（没耗时就整段消失，页脚不留孤立的 ·）；
+        # 分隔符两侧留普通空格当断点，耗时本身 nowrap，窄屏不会被劈成两行
+        "{{DURATION}}": (f' · <span style="white-space:nowrap;">耗时 {duration}</span>'
+                         if duration else ""),
         "{{FONT_TEXT}}": FONT_TEXT,
     }
     for token, value in tokens.items():
@@ -283,6 +363,10 @@ def main():
                     help="发信的 AI 工具名（如 'Claude Code'、'Codex'），影响发件人名/刊头/页脚署名")
     ap.add_argument("--attach", action="append", default=[], metavar="FILE",
                     help="附件路径，可重复指定；带附件时内嵌图自动改用 data URI")
+    ap.add_argument("--started", default="", metavar="TIME",
+                    help="任务开始时间（date +%%s 的 epoch 秒，或 ISO8601），页脚据此显示耗时")
+    ap.add_argument("--duration", default="", metavar="TEXT",
+                    help="直接给定耗时文本（如 '约 2 小时'），优先于 --started")
     args = ap.parse_args()
     agent = resolve_agent(args.agent)
 
@@ -313,7 +397,16 @@ def main():
 
     plain = md_text.strip()
     preheader = re.sub(r"\s+", " ", re.sub(r"[#*`>\[\]!()\-|]", "", plain))[:90]
-    html = build_html(body, args.status, preheader, agent)
+
+    now = datetime.now(REPORT_TZ)
+    duration = args.duration.strip()
+    if not duration and args.started:
+        delta = now - parse_started(args.started)
+        if delta.total_seconds() < 0:
+            print("警告: --started 晚于当前时间，页脚不显示耗时", file=sys.stderr)
+        else:
+            duration = human_duration(delta)
+    html = build_html(body, args.status, preheader, agent, now, duration)
 
     # 页眉图：模板含 {{MASTHEAD}} 时注入 cid 引用并作为内嵌附件发送
     if "{{MASTHEAD}}" in html:
@@ -348,6 +441,7 @@ def main():
         msg["Subject"] = args.subject
         msg["From"] = sender
         msg["To"] = args.to
+        msg["Date"] = format_datetime(now)
         alt = MIMEMultipart("alternative")
         alt.attach(MIMEText(plain, "plain", "utf-8"))   # 纯文本兜底（原始 Markdown）
         alt.attach(MIMEText(html, "html", "utf-8"))
@@ -366,6 +460,7 @@ def main():
         msg["Subject"] = args.subject
         msg["From"] = sender
         msg["To"] = args.to
+        msg["Date"] = format_datetime(now)
         msg.set_content(plain)                      # 纯文本兜底（原始 Markdown）
         msg.add_alternative(html, subtype="html")
 
